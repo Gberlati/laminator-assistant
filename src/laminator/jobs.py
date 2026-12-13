@@ -172,7 +172,14 @@ def orca_commands(engine, action, paths, files, plate, changes, options, directo
     slicing = action in ("gcode", "bundle")
     backend = engine["backend"]
     options = {k.replace("_", "-"): v for k, v in options.items()}
-    if not any(p.suffix.lower() == ".3mf" for p in paths) and action not in (
+    mesh_input = all(p.suffix.lower() != ".3mf" for p in paths)
+    transforming = bool(
+        options.keys() & {"rotate", "rotate-x", "rotate-y", "scale", "convert-unit"}
+    )
+    if mesh_input and transforming:
+        # These transforms may leave half of a centered object under the build surface.
+        options.setdefault("ensure-on-bed", True)
+    if mesh_input and action not in (
         "info",
         "mesh",
         "paint",
@@ -187,11 +194,13 @@ def orca_commands(engine, action, paths, files, plate, changes, options, directo
     bootstrap = (
         backend == "flash"
         and sys.platform == "darwin"
-        and exporting
+        and (exporting or (transforming and slicing))
         and engine["app_version"] == "1.7.24"
-        and all(p.suffix.lower() != ".3mf" for p in paths)
+        and mesh_input
     )
     if bootstrap:
+        if transforming and not options.get("ensure-on-bed"):
+            raise Error("option", "Flash 1.7.24 requiere ensure-on-bed al transformar una malla")
         helper = probe("orca")
         engines.append(identity(helper))
         setup = {k: v for k, v in options.items() if k not in FINAL}

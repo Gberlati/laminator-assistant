@@ -86,3 +86,28 @@ def test_hash_pins_profile_contents(params):
     assert not Path(params["output"]).exists()
     path.write_bytes(original)
     assert run("slice", request)["result"]["plan_hash"] == plan["plan_hash"]
+
+
+def test_flash_uses_prepared_geometry_for_transforms(monkeypatch, tmp_path):
+    from laminator import jobs
+
+    info = {
+        "backend": "flash",
+        "app_version": "1.7.24",
+        "path": "flash",
+        "flags": ["allow-newer-file"],
+    }
+
+    def helper(name):
+        assert name == "orca"
+        return dict(path="orca", flags=["arrange", "scale", "ensure-on-bed"])
+
+    monkeypatch.setattr(jobs.sys, "platform", "darwin")
+    monkeypatch.setattr(jobs, "probe", helper)
+    commands, _ = jobs.orca_commands(
+        info, "gcode", [tmp_path / "cube.obj"], {}, 0, {}, {"scale": 1.1}, tmp_path
+    )
+    assert [c[0] for c in commands] == ["flash", "orca", "flash"]
+    assert "--scale" in commands[1] and "--ensure-on-bed" in commands[1]
+    assert "--slice" in commands[2] and "--scale" not in commands[2]
+    assert commands[2][-1] == "prepared.3mf"
