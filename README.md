@@ -42,6 +42,10 @@ Abrí `out/prueba.html` en tu navegador para ver las trayectorias XY. Cada traba
 
 Para ver las opciones reales de tu versión usá `uv run laminator capabilities --backend orca`. Se pueden indicar rutas con `FLASHSTUDIO_BIN`, `ORCASLICER_BIN`, `BAMBUSTUDIO_BIN`, `PRUSASLICER_BIN` y `CURAENGINE_BIN`. Para cambiar la carpeta de preferencias o de perfiles JSON reemplazá el sufijo `_BIN` por `_DATA` o `_PROFILES`.
 
+En Linux también se buscan lanzadores ejecutables como `~/Applications/flash-studio` después del PATH. Si usás una AppImage con versión en el nombre, indicá su ruta con `FLASHSTUDIO_BIN` o apuntá al lanzador que configura sus bibliotecas. Las consultas de versión se ejecutan en una carpeta temporal porque algunos motores escriben `result.json` incluso con `--help`.
+
+Probado con Flash Studio 1.7.6 en Linux, motor Orca-Flashforge 2.3.2 y Creator 5. Para ese motor en Linux, revisá `profile_adjustments` en el plan de laminado. El valor `null` indica que se omitió un selector de paredes o relleno en cero para que el motor use el del modelo o su valor predeterminado. Se completan los campos de elevación de retracción ausentes con `["nil"]` y se extiende la variante de proceso única cuando todos los extrusores usan la misma variante. Estos cambios se aplican a las copias del trabajo antes de calcular los hashes. Los perfiles del catálogo se conservan intactos.
+
 Algunas compilaciones de Orca usan catálogos binarios OPC. Si faltan perfiles, `uv run python scripts/orca_profiles.py --version 2.5.3` descarga el código de esa versión del [repositorio de OrcaSlicer](https://github.com/OrcaSlicer/OrcaSlicer) e instala únicamente los JSON en el directorio local de Laminator. Usá la versión de tu motor. En macOS se detecta la versión del bundle si omitís el parámetro.
 
 ## Perfiles con historial
@@ -107,6 +111,16 @@ Los ajustes combinados y los comentarios del G-code sirven para inspección. Par
 ```sh
 codex mcp add laminator -- "$PWD/.venv/bin/laminator-mcp"
 uv run laminator schema slice
+```
+
+En Linux, si además tenés OrcaSlicer instalado con Flatpak, podés registrar ambos motores con este comando desde la raíz del repositorio. Flash Studio sigue siendo el motor predeterminado. Usá `backend: "orca"` para elegir OrcaSlicer y guardá las entradas y salidas en rutas accesibles desde Flatpak, por ejemplo dentro de tu directorio personal. Flatpak tiene su propio `/tmp`.
+
+```sh
+codex mcp add laminator \
+  --env FLASHSTUDIO_BIN="$HOME/Applications/flash-studio" \
+  --env ORCASLICER_BIN="$PWD/scripts/orca-flatpak" \
+  --env ORCASLICER_DATA="$HOME/.var/app/com.orcaslicer.OrcaSlicer/config/OrcaSlicer" \
+  -- "$PWD/.venv/bin/laminator-mcp"
 ```
 
 Otros clientes pueden ejecutar `uv --directory /ruta/absoluta/laminator-assistant run --locked laminator-mcp`. Usá rutas absolutas en las consultas. El servidor tiene los permisos locales de quien lo inicia. Conectalo únicamente a clientes de confianza.

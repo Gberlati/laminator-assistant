@@ -167,6 +167,51 @@ def identity(info):
     return {k: v for k, v in info.items() if k not in ("flags", "help")}
 
 
+def prepare_flash_presets(engine, files):
+    """Adapt only the job's resolved copies before computing the plan and preset hashes."""
+    if (
+        sys.platform != "linux"
+        or engine["backend"] != "flash"
+        or engine["engine_version"] != "Orca-Flashforge-2.3.2"
+    ):
+        return {}
+
+    adjustments = {}
+    process = files.get("process.json", {})
+    # The GUI's automatic selectors are zero. Let the CLI inherit the model/default
+    # assignment instead of forcing a particular spool or overriding a 3MF.
+    for key in ("wall_filament", "solid_infill_filament", "sparse_infill_filament"):
+        if process.get(key) in ("0", 0):
+            del process[key]
+            adjustments.setdefault("process.json", {})[key] = None
+
+    machine = files.get("machine.json", {})
+    ids = machine.get("printer_extruder_id", [])
+    variants = machine.get("printer_extruder_variant", [])
+    if (
+        isinstance(ids, list)
+        and len(ids) > 1
+        and process.get("print_extruder_id") == ids[:1]
+        and isinstance(variants, list)
+        and len(variants) == len(ids)
+        and process.get("print_extruder_variant") == variants[:1]
+        and variants == variants[:1] * len(ids)
+    ):
+        expanded = {"print_extruder_id": ids, "print_extruder_variant": variants}
+        process.update(expanded)
+        adjustments.setdefault("process.json", {}).update(expanded)
+
+    # Flash dereferences missing nullable lift options when expanding filament variants.
+    for name, preset in files.items():
+        if name.startswith("filament_"):
+            for suffix in ("above", "below", "enforce"):
+                key = "filament_retract_lift_" + suffix
+                if key not in preset:
+                    preset[key] = ["nil"]
+                    adjustments.setdefault(name, {})[key] = preset[key]
+    return adjustments
+
+
 def orca_commands(engine, action, paths, files, plate, changes, options, directory):
     exporting = action in ("project", "bundle")
     slicing = action in ("gcode", "bundle")
@@ -321,9 +366,12 @@ def invoke(command, directory, index, timeout):
         f.seek(max(0, log.stat().st_size - 4000))
         tail = f.read().decode(errors="replace").strip()
     if proc.returncode:
+        message = "El laminador informó un error"
+        if proc.returncode < 0:
+            message = f"El laminador se cerró por la señal {-proc.returncode}"
         raise Error(
             "slicer",
-            "El laminador informó un error",
+            message,
             exit_code=proc.returncode,
             log=str(log),
             tail=tail,
@@ -417,6 +465,7 @@ def slice(
             no_scripts(data["settings"])
             embedded = bool(data["settings"])
     inputs = {str(p): sha(p) for p in paths}
+    adjustments = {}
     if engine["family"] == "orca":
         if config:
             raise Error("arguments", "Usá machine, process y filament para este motor")
@@ -430,6 +479,7 @@ def slice(
             action in ("gcode", "bundle", "project", "settings"),
             changes,
         )
+        adjustments = prepare_flash_presets(engine, files)
         commands, engines = orca_commands(
             engine, action, paths, files, plate, changes, options, directory
         )
@@ -450,6 +500,8 @@ def slice(
         commands=commands,
         profiles={k: v["name"] for k, v in files.items()},
     )
+    if adjustments:
+        plan["profile_adjustments"] = adjustments
     if len(engines) > 1:
         plan["preparation"] = (
             "Orca prepara la geometría. Se insertan los ajustes de Flash en prepared.3mf antes del último comando."
