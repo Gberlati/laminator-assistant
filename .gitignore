@@ -23,3 +23,6 @@ out/
 *.log
 *.dmg
 *.app/
+/result.json
+/core
+/core.[0-9]*
