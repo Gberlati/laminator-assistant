@@ -8,6 +8,7 @@ import subprocess
 import sys
 from dataclasses import dataclass
 from pathlib import Path
+from tempfile import TemporaryDirectory
 
 from .core import Backend, Error, home, tool
 
@@ -31,6 +32,11 @@ class Engine:
         for cmd in self.commands:
             if found := shutil.which(cmd):
                 return Path(found).resolve()
+        if sys.platform == "linux":
+            for cmd in self.commands:
+                launcher = Path.home() / "Applications" / cmd
+                if launcher.is_file() and os.access(launcher, os.X_OK):
+                    return launcher.resolve()
         return None
 
     def data(self):
@@ -100,12 +106,16 @@ def probe(backend):
             "unavailable", f"Configurá {engine.env} con la ruta al ejecutable de {engine.app}"
         )
     try:
-        result = subprocess.run(
-            [str(binary), "help" if backend == "cura" else "--help"],
-            stdout=subprocess.PIPE,
-            stderr=subprocess.STDOUT,
-            timeout=12,
-        )
+        # Flash Studio writes result.json even for --help.
+        with TemporaryDirectory(prefix="laminator-probe-") as directory:
+            result = subprocess.run(
+                [str(binary), "help" if backend == "cura" else "--help"],
+                cwd=directory,
+                stdin=subprocess.DEVNULL,
+                stdout=subprocess.PIPE,
+                stderr=subprocess.STDOUT,
+                timeout=12,
+            )
     except subprocess.TimeoutExpired:
         raise Error("timeout", f"{engine.app} no respondió a la consulta de versión")
     help_text = result.stdout.decode(errors="replace").strip()
@@ -115,7 +125,10 @@ def probe(backend):
     )
     flags = sorted(set(re.findall(r"(?<!\w)--([a-z][a-z0-9-]+)", help_text)))
     if not help_text or (engine.family == "orca" and "slice" not in flags):
-        raise Error("unsupported", "El ejecutable no publicó una CLI compatible", path=str(binary))
+        reason = "El ejecutable no publicó una CLI compatible"
+        if result.returncode and help_text:
+            reason += f" (código {result.returncode}): {help_text.splitlines()[0][:400]}"
+        raise Error("unsupported", reason, path=str(binary))
     return dict(
         backend=backend,
         path=str(binary),

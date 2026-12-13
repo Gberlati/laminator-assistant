@@ -1,0 +1,6 @@
+#!/bin/sh
+# Flatpak has its own /tmp. Keep --help side effects inside the sandbox.
+if [ "$#" -eq 1 ] && [ "$1" = "--help" ]; then
+    exec flatpak run --cwd=/tmp com.orcaslicer.OrcaSlicer --help
+fi
+exec flatpak run --cwd="$PWD" com.orcaslicer.OrcaSlicer "$@"
