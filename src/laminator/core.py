@@ -4,6 +4,7 @@ import hashlib
 import inspect
 import json
 import os
+import sqlite3
 from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
@@ -122,6 +123,6 @@ def run(name, arguments):
         detail = exc.data
     except ValidationError as exc:
         detail = {"code": "arguments", "message": str(exc)}
-    except (OSError, ValueError, TypeError) as exc:
+    except (OSError, ValueError, TypeError, KeyError, sqlite3.Error, OverflowError) as exc:
         detail = {"code": "invalid_data", "message": str(exc)}
     return {**base, "ok": False, "error": detail}

@@ -1,5 +1,6 @@
 """Plan native commands and keep each execution in a fresh, verifiable directory."""
 
+import hashlib
 import re
 import subprocess
 import sys
@@ -9,7 +10,7 @@ from typing import Literal
 from zipfile import ZipFile
 
 from . import __version__
-from .core import Backend, Error, Settings, read_json, sha, source, tool, write_json
+from .core import Backend, Error, Settings, encode, read_json, sha, source, tool, write_json
 from .engines import probe
 from .files import PROJECT, project
 from .gcode import scan
@@ -323,6 +324,8 @@ def invoke(command, directory, index, timeout):
 
 def check(directory, action, family, changes):
     report = {}
+    if action in ("mesh", "paint"):
+        report["inspection"] = read_json(directory / "command-1.log")
     if family == "orca" and action in ("settings", "gcode", "project", "bundle"):
         settings = read_json(source(str(directory / "settings.json")))
         no_scripts(settings)
@@ -385,8 +388,9 @@ def slice(
     plate: int = 0,
     timeout: int = 300,
     execute: bool = False,
+    plan_hash: str | None = None,
 ):
-    """Planifica o ejecuta en un directorio nuevo. Modelos STL/OBJ/3MF. Perfiles por nombre, JSON o @alias:n. active usa la selección guardada. changes contiene ajustes y options transformaciones. bundle incluye proyecto y G-code. plate=0 procesa todas. Sin execute solo devuelve el plan."""
+    """Planifica o ejecuta en un directorio nuevo. Modelos STL/OBJ/3MF. Perfiles por nombre, JSON o @alias:n. active usa la selección guardada. changes contiene ajustes y options transformaciones. bundle incluye proyecto y G-code. plate=0 procesa todas. Sin execute solo devuelve el plan. Repetí plan_hash para exigir los mismos perfiles, modelos y comandos."""
     changes = dict(changes)
     if not 1 <= timeout <= 7200 or plate < 0:
         raise Error("range", "timeout de 1 a 7200 segundos y plate >= 0")
@@ -441,6 +445,17 @@ def slice(
         plan["preparation"] = (
             "Orca prepara la geometría. Se insertan los ajustes de Flash en prepared.3mf antes del último comando."
         )
+    plan["profile_hashes"] = {
+        key: hashlib.sha256(encode(data).encode()).hexdigest() for key, data in files.items()
+    }
+    digest = hashlib.sha256(
+        encode({**plan, "dry_run": True, "version": __version__}).encode()
+    ).hexdigest()
+    if plan_hash is not None and plan_hash != digest:
+        raise Error(
+            "plan_changed", "Cambió el plan. Volvé a revisarlo antes de ejecutar.", current=digest
+        )
+    plan["plan_hash"] = digest
     if not execute:
         return plan
     directory.mkdir(parents=True, mode=0o700)
@@ -455,7 +470,7 @@ def slice(
             prepare_flash(directory)
         tail = invoke(command, directory, number, timeout)
     report = check(directory, action, engine["family"], changes)
-    if tail:
+    if tail and action not in ("mesh", "paint"):
         report["log_tail"] = tail
     artifacts = {
         str(p.relative_to(directory)): sha(p)
@@ -474,6 +489,7 @@ def slice(
     return dict(
         output=str(directory),
         manifest=str(directory / "manifest.json"),
+        plan_hash=digest,
         files=list(artifacts),
         engines=engines,
         **report,

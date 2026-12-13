@@ -371,12 +371,49 @@ def export_profile(
     kind: Kind, ref: str, output: str, backend: Backend = "flash", name: str | None = None
 ):
     """Exporta JSON nativo autónomo, con nombre opcional para importar una copia en la aplicación."""
+    body = named_copy(kind, ref, backend, name)
+    path = target(output, ".json")
+    write_json(path, body)
+    return dict(path=str(path), name=body["name"], settings=len(body))
+
+
+def named_copy(kind, ref, backend, name):
     body = Catalog(backend).resolve(kind, ref)
     no_scripts(body)
     if name:
         body.update(name=name, **{"from": "User"})
         body[IDS[kind]] = [name] if kind == "filament" else name
         body.pop("setting_id", None)
-    path = target(output, ".json")
-    write_json(path, body)
-    return dict(path=str(path), name=body["name"], settings=len(body))
+    return body
+
+
+@tool("kind", "ref", "name", write=True)
+def install_profile(
+    kind: Kind,
+    ref: str,
+    name: str,
+    backend: Backend = "flash",
+    account: str = "default",
+    execute: bool = False,
+):
+    """Planifica instalar una copia JSON en un catálogo user existente. Con execute crea un perfil nuevo y nunca reemplaza archivos. Cerrá la aplicación antes de instalar y reabrila después."""
+    if not re.fullmatch(r"[\w @().+-]{1,96}", name) or name.startswith(".") or name != name.strip():
+        raise Error("name", "Nombre inválido para el perfil local")
+    if not re.fullmatch(r"[\w-]+", account):
+        raise Error("account", "Identificador de cuenta inválido")
+    user = ENGINES[backend].data() / "user"
+    directory = user / account
+    if not directory.is_dir() or directory.is_symlink() or (directory / kind).is_symlink():
+        raise Error("account", "Usá un directorio de usuario existente", path=str(directory))
+    catalog = Catalog(backend)
+    if any(
+        p.kind == kind and p.name.casefold() == name.casefold() for p in catalog.entries.values()
+    ):
+        raise Error("exists", "Ya existe un perfil con ese nombre")
+    body = named_copy(kind, ref, backend, name)
+    path = directory / kind / (name + ".json")
+    if path.exists() or path.is_symlink():
+        raise Error("exists", "Ya existe el archivo")
+    if execute:
+        write_json(target(str(path), ".json"), body)
+    return dict(dry_run=not execute, path=str(path), name=name, settings=len(body))

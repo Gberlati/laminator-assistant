@@ -75,3 +75,13 @@ def test_reject_bad_files(tmp_path, ext, error):
     file = tmp_path / ("bad." + ext)
     file.write_bytes(b"\x00\x00")
     assert run("gcode", {"input": str(file)})["error"]["code"] == error
+
+
+def test_settings_from_plain_gcode(tmp_path):
+    file = tmp_path / "sample.gcode"
+    file.write_text(
+        "; not_a_setting = 10\n; CONFIG_BLOCK_START\n; layer_height = 0.2\n; CONFIG_BLOCK_END\nG1X1Y2E1"
+    )
+    data = run("settings", {"input": str(file)})["result"]
+    assert data["items"] == [{"key": "layer_height", "value": "0.2"}]
+    assert run("gcode", {"input": str(file)})["result"]["extrusions"] == 1

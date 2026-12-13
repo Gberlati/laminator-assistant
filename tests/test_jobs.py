@@ -74,3 +74,15 @@ def test_no_reslice(params, tmp_path):
         z.writestr("Metadata/plate_1.gcode", "G1 X1 E1")
     result = run("slice", {**params, "input": str(job), "execute": True})
     assert result["error"]["code"] == "already_sliced"
+
+
+def test_hash_pins_profile_contents(params):
+    plan = run("slice", params)["result"]
+    path = Path(params["process"])
+    original = path.read_bytes()
+    path.write_text('{"name":"process","layer_height":"0.3"}')
+    request = {**params, "execute": True, "plan_hash": plan["plan_hash"]}
+    assert run("slice", request)["error"]["code"] == "plan_changed"
+    assert not Path(params["output"]).exists()
+    path.write_bytes(original)
+    assert run("slice", request)["result"]["plan_hash"] == plan["plan_hash"]

@@ -94,11 +94,38 @@ def inspect_project(input: str):
     )
 
 
+def file_settings(path):
+    if path.suffix.lower() == ".3mf":
+        return project(path)["settings"]
+    if path.suffix.lower() == ".json":
+        return clean(read_json(path))
+    # Slicer comments preserve serialized text. Do not guess array delimiters or types.
+    result = {}
+    in_block = False
+    with gcode_stream(path, 1) as stream:
+        while line := stream.readline(2_000_001):
+            if len(line) > 2_000_000:
+                raise Error("size", "Línea demasiado larga")
+            if not line.startswith(b";"):
+                continue
+            comment = line[1:].strip()
+            if comment in (b"CONFIG_BLOCK_START", b"prusaslicer_config = begin"):
+                in_block = True
+            elif comment in (b"CONFIG_BLOCK_END", b"prusaslicer_config = end"):
+                break
+            elif in_block and b"=" in comment:
+                key, value = comment.split(b"=", 1)
+                if re.fullmatch(rb"[A-Za-z0-9_]+", key.strip()):
+                    result[key.strip().decode()] = value.strip().decode(errors="replace")
+                if len(result) > 5000:
+                    raise Error("size", "Demasiados ajustes de G-code")
+    return clean(result)
+
+
 @tool("input")
 def settings(input: str, query: str = "", offset: int = 0, limit: int = 50):
-    """Busca cualquier ajuste efectivo en un 3MF o JSON por nombre de clave."""
-    path = source(input, (".3mf", ".json"))
-    data = project(path)["settings"] if path.suffix.lower() == ".3mf" else clean(read_json(path))
+    """Busca ajustes en 3MF, JSON o en el bloque de configuración de un G-code de texto."""
+    data = file_settings(source(input, (*GCODE, ".json")))
     return page(
         [dict(key=k, value=data[k]) for k in sorted(data) if query.casefold() in k.casefold()],
         offset,
@@ -108,10 +135,10 @@ def settings(input: str, query: str = "", offset: int = 0, limit: int = 50):
 
 @tool("input", "output", write=True)
 def extract(input: str, output: str, plate: int = 1):
-    """Exporta ajustes de un 3MF a .json o copia el G-code original de una placa a .gcode."""
+    """Exporta ajustes de un 3MF o G-code a .json o copia el G-code original de una placa a .gcode."""
     path = source(input, GCODE)
     if output.lower().endswith(".json"):
-        data = project(path)["settings"]
+        data = file_settings(path)
         if not data:
             raise Error("settings", "El proyecto no contiene ajustes")
         no_scripts(data)

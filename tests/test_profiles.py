@@ -103,3 +103,14 @@ def test_current_filters_preferences(catalog):
         "filament": ["a", "b"],
         "bed": "Textured PEI Plate",
     }
+
+
+def test_install_copy_only(catalog):
+    args = {"kind": "filament", "ref": "PLA", "name": "Local PLA"}
+    assert run("install_profile", args)["result"]["dry_run"]
+    dest = catalog / "user/default/filament/Local PLA.json"
+    assert not dest.exists()
+    assert run("install_profile", {**args, "execute": True})["ok"]
+    assert json.loads(dest.read_text())["filament_settings_id"] == ["Local PLA"]
+    assert run("install_profile", {**args, "execute": True})["error"]["code"] == "exists"
+    assert run("install_profile", {**args, "name": "../escape"})["error"]["code"] == "name"

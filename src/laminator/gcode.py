@@ -9,7 +9,7 @@ from .core import Error, source, target, tool
 from .files import GCODE, gcode_stream
 
 MARKER = re.compile(r"^;\s*(?:LAYER_CHANGE\b|CHANGE_LAYER\b|LAYER\s*:\s*-?\d+\b)", re.I)
-CMD = re.compile(r"^(?:N\d+\s*)?([GMT])0*(\d+)\b(?!\.)", re.I)
+CMD = re.compile(r"^(?:N\d+\s*)?([GMT])0*(\d+)(?![\d.])", re.I)
 PARAM = re.compile(r"([XYZEFIJSR])\s*([-+]?(?:\d+\.?\d*|\.\d+))", re.I)
 META = re.compile(
     r"^;\s*(total layers count|total layer number|filament used \[\w+\]|"
