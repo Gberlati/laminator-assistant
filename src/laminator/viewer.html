@@ -1,0 +1,71 @@
+<!doctype html>
+<html lang="es">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Laminator · G-code</title>
+<style>
+*{box-sizing:border-box}body{margin:0;display:grid;grid-template-rows:auto 1fr auto;height:100dvh;background:#121923;color:#e3eaf5;font:14px system-ui,sans-serif}
+header,footer{display:flex;align-items:center;gap:18px;padding:16px 22px;flex-wrap:wrap;background:#18212d}
+strong{letter-spacing:1px;font-size:16px}#summary,small{color:#adbdcd;font-variant-numeric:tabular-nums}
+small{margin-left:auto}canvas{width:100%;height:100%;min-height:0;cursor:grab;touch-action:none}
+button{cursor:pointer;border:1px solid #405167;background:#253142;color:inherit;border-radius:8px;padding:8px 14px}
+button:hover{background:#384960}input{accent-color:#5fe0bd}#slider{flex:1;min-width:110px}output{font-variant-numeric:tabular-nums;min-width:95px}
+label{color:#ffb361}b{color:#5fe0bd}#coords{position:fixed;pointer-events:none;top:52%;left:20px}
+</style>
+<header><strong>◈ Laminator</strong><b>Extrusión</b><label><input id="travel" type="checkbox"> Viajes</label>
+<span id="summary"></span><small>Rueda para ampliar · Arrastrá para mover</small><button id="reset">Centrar</button></header>
+<canvas aria-label="Trayectorias de la capa"></canvas>
+<footer><output id="counter"></output><button id="prev" aria-label="Anterior">−</button><input id="slider" type="range" step="1" min="0" aria-label="Capa"><button id="next" aria-label="Siguiente">+</button><button id="play">Recorrer</button></footer>
+<script>
+const data=/*DATA*/, keys=Object.keys(data).map(Number), el=id=>document.getElementById(id);
+const canvas=document.querySelector('canvas'),ctx=canvas.getContext('2d'),slider=el('slider');
+let zoom=1,dx=0,dy=0,drag,timer;
+slider.max=keys.length-1;slider.value=Math.max(0,keys.indexOf(1));
+let minX=Infinity,maxX=-Infinity,minY=Infinity,maxY=-Infinity;
+for(const k of keys){
+ if(!k && keys.length>1)continue;
+ const p=data[k];
+ for(let i=0;i<p.length;i+=5)if(p[i+4]){
+   minX=Math.min(minX,p[i],p[i+2]);maxX=Math.max(maxX,p[i],p[i+2]);
+   minY=Math.min(minY,p[i+1],p[i+3]);maxY=Math.max(maxY,p[i+1],p[i+3])
+ }
+}
+function render(){
+ const layer=keys[+slider.value], p=data[layer],w=canvas.clientWidth,h=canvas.clientHeight;
+ const dpr=devicePixelRatio||1;canvas.width=w*dpr;canvas.height=h*dpr;
+ ctx.scale(dpr,dpr);ctx.translate(w/2+dx,h/2+dy);
+ let x0=minX,x1=maxX,y0=minY,y1=maxY;
+ if(!layer||!isFinite(x0)){x0=y0=Infinity;x1=y1=-Infinity;
+ for(let i=0;i<p.length;i+=5){x0=Math.min(x0,p[i],p[i+2]);x1=Math.max(x1,p[i],p[i+2]);y0=Math.min(y0,p[i],p[i+3]);y1=Math.max(y1,p[i+1],p[i+3])}}
+ const s=.84*zoom*Math.min(w/Math.max(1,x1-x0),h/Math.max(1,y1-y0));
+ if(s<=0)return;
+ ctx.scale(s,-s);ctx.translate(-(x1+x0)/2,-(y1+y0)/2);
+ const step=Math.pow(10,Math.ceil(Math.log10(25/s)));
+ ctx.beginPath();let x=(x1+x0)/2-dx/s,y=(y1+y0)/2+dy/s;
+ for(let i=Math.floor((x-w/s/2)/step);i<=(x+w/s/2)/step;i++){ctx.moveTo(i*step,y-h/s);ctx.lineTo(i*step,y+h/s)}
+ for(let i=Math.floor((y-h/s/2)/step);i<=(y+h/s/2)/step;i++){ctx.moveTo(x-w/s,i*step);ctx.lineTo(x+w/s,i*step)}
+ ctx.lineWidth=1/s;ctx.strokeStyle='#24303f';ctx.stroke();ctx.lineCap='round';
+ for(const print of [1,0]){
+  if(!print&&!el('travel').checked)continue;
+  ctx.beginPath();ctx.strokeStyle=print?'#5fe0bd':'#ffb361';ctx.lineWidth=(print?1.7:1)/s;
+  ctx.setLineDash(print?[]:[5/s,4/s]);
+  for(let i=0;i<p.length;i+=5)if(p[i+4]===print){ctx.moveTo(p[i],p[i+1]);ctx.lineTo(p[i+2],p[i+3])}
+  ctx.stroke()
+ }
+ el('counter').textContent=layer?'Capa '+layer:'Inicio';
+ el('summary').textContent=p.length/5+' segmentos · cuadrícula de '+Number(step.toPrecision(4))+' mm';
+}
+function shift(n){slider.value=+slider.value+n;render()}
+el('prev').onclick=()=>shift(-1);el('next').onclick=()=>shift(1);
+slider.oninput=el('travel').onchange=window.onresize=render;
+el('reset').onclick=()=>{zoom=1;dx=dy=0;render()};
+el('play').onclick=()=>{if(timer){clearInterval(timer);timer=null;el('play').textContent='Recorrer'}else{el('play').textContent='Pausar';timer=setInterval(()=>{if(+slider.value>=+slider.max)slider.value=0;else slider.value++; render()},200)}};
+canvas.onwheel=e=>{e.preventDefault();let old=zoom;zoom=Math.max(.1,Math.min(100,zoom*Math.exp(-e.deltaY*.002)));
+dx=dx*zoom/old+(e.offsetX-canvas.clientWidth/2)*(1-zoom/old);
+dy=dy*zoom/old+(e.offsetY-canvas.clientHeight/2)*(1-zoom/old);render()};
+canvas.onpointerdown=e=>{canvas.setPointerCapture(e.pointerId);drag=[e.clientX-dx,e.clientY-dy]};
+canvas.onpointermove=e=>{if(drag){dx=e.clientX-drag[0];dy=e.clientY-drag[1];render()}};
+canvas.onlostpointercapture=()=>drag=null;
+render();
+</script>
+</html>
